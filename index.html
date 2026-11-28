@@ -84,7 +84,8 @@ main.calc #right{max-width:none}
 .ch.sel{border-color:var(--blue);box-shadow:0 0 0 1.5px var(--blue)}
 .ch.sel .l{background:var(--blue);border-color:var(--blue);color:#fff}
 .ch.out{opacity:.45}
-.ch.out::after{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:2px;background:var(--ink);animation:strike .25s ease-out both;transform-origin:left}
+.ch.out::after{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:2px;background:var(--ink);transform-origin:left}
+.ch.out.fresh::after{animation:strike .25s ease-out both}
 @keyframes strike{from{transform:scaleX(0)}}
 .x{flex:none;width:26px;height:26px;border-radius:50%;border:1px solid #9aa0ad;font-size:12px;font-weight:700;text-decoration:line-through;opacity:0;pointer-events:none;transition:.2s}
 .abcmode .x{opacity:1;pointer-events:auto}
@@ -250,22 +251,22 @@ function renderQ(){
  main.classList.toggle("solo",!!math);
  $("#left").style.setProperty("flex-basis",S.lw+"%");
  const origLink=q?`<a class="orig" href="#" onclick="zoom('pages/${String(q.page).padStart(2,"0")}.jpg');return false">View original page</a>`:"";
- const lp=$("#passage");
- if(!math){lp.innerHTML=q?(q.passage||"")+figHTML(m,i,q)+"<br>"+origLink:`<img class="fig" src="pages/${String(pageGuess(m)).padStart(2,"0")}.jpg">`;lp.classList.remove("swap");void lp.offsetWidth;lp.classList.add("swap");$("#left").scrollTop=0;tex(lp)}
+ const lp=$("#passage"),nq=renderQ.last!==m+i;renderQ.last=m+i;
+ if(!math&&nq){lp.innerHTML=q?(q.passage||"")+figHTML(m,i,q)+"<br>"+origLink:`<img class="fig" src="pages/${String(pageGuess(m)).padStart(2,"0")}.jpg">`;lp.classList.remove("swap");void lp.offsetWidth;lp.classList.add("swap");$("#left").scrollTop=0;tex(lp)}
  let h=`<div class="qhead"><span class="qnum">${i+1}</span><button class="mark ${fl?"on":""}" id="mk"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M2 1h12v17l-6-4-6 4z" stroke="#1e1e1e" stroke-width="1.6" fill="none"/></svg>Mark for Review</button>${isMC(m,i)?`<button class="abc ${abcMode?"on":""}" id="abc" title="Answer eliminator">ABC</button>`:""}</div>`;
  if(math&&q)h+=`<div class="stem">${q.passage||""}${figHTML(m,i,q)}</div>`;
  h+=`<div class="stem">${q?q.stem:"Question "+(i+1)+" (see the test page)."}</div>`;
  if(isMC(m,i)){h+=`<div class="choices ${abcMode?"abcmode":""}">`+"ABCD".split("").map((c,j)=>`<div class="chw"><div class="ch ${a===c?"sel":""} ${out[c]?"out":""}" data-c="${c}" role="button"><span class="l">${c}</span><span>${q&&q.choices?q.choices[j]:"Choice "+c}</span></div><button class="x ${out[c]?"undo":""}" data-e="${c}">${out[c]?"Undo":c}</button></div>`).join("")+"</div>";}
  else h+=`<div class="gridin"><input id="gi" inputmode="decimal" maxlength="6" value="${a??""}" autocomplete="off"><div class="prev" id="pv"></div></div>`;
  if(math)h+=origLink;
- const qe=$("#q");qe.innerHTML=h;qe.classList.remove("swap");void qe.offsetWidth;qe.classList.add("swap");$("#right").scrollTop=0;tex(qe);
+ const qe=$("#q"),st=$("#right").scrollTop;qe.innerHTML=h;if(nq){qe.classList.remove("swap");void qe.offsetWidth;qe.classList.add("swap");$("#right").scrollTop=0}else{qe.classList.remove("swap");$("#right").scrollTop=st}tex(qe);
  $("#mk").onclick=()=>{(S.flag[m]??={})[i]=!fl;save();renderQ()};
  const ab=$("#abc");if(ab)ab.onclick=()=>{abcMode=!abcMode;renderQ()};
  qe.querySelectorAll(".ch").forEach(el=>el.onclick=()=>{const c=el.dataset.c;
   (S.ans[m]??={});if(S.ans[m][i]===c)delete S.ans[m][i];else S.ans[m][i]=c;
   if(out[c])S.out[m][i][c]=false;save();renderQ()});
  qe.querySelectorAll(".x").forEach(el=>el.onclick=()=>{const c=el.dataset.e;((S.out[m]??={})[i]??={})[c]=!out[c];
-  if(!out[c]&&a===c)delete S.ans[m][i];save();renderQ()});
+  if(!out[c]&&a===c)delete S.ans[m][i];save();renderQ();if(!out[c])document.querySelector(`.ch[data-c="${c}"]`).classList.add("fresh")});
  const gi=$("#gi");if(gi){const pv=()=>{const v=val(gi.value);const pe=$("#pv");
    if(gi.value&&!isNaN(v)){const s=gi.value.includes("/")?gi.value.replace(/^(-?)(.+)\/(.+)$/,"$1\\frac{$2}{$3}"):gi.value;pe.innerHTML="Answer Preview: $"+s+"$";tex(pe)}else pe.textContent=""};pv();
   gi.oninput=()=>{gi.value=gi.value.replace(/[^0-9./-]/g,"");(S.ans[m]??={})[i]=gi.value;save();pv();grid()};}
