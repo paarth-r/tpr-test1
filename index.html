@@ -127,6 +127,7 @@ footer{height:72px;flex:none;border-top:2px dashed var(--line);display:flex;alig
   </footer>
 </section>
 
+<section id="mres" class="screen" style="overflow:auto;align-items:center;padding:48px 20px;background:radial-gradient(1200px 600px at 50% -10%,#e9edfb,#fff)"></section>
 <section id="results" class="screen"></section>
 <div class="toast" id="toast"></div>
 
@@ -209,16 +210,35 @@ function finishModule(){
  const m=mod();clearInterval(tick);
  if(S.step===0)S.order[1]=raw("rw1")>=17?"rwH":"rwE";
  if(S.step===2)S.order[3]=raw("m1")>=14?"mH":"mE";
- S.step++;S.cur=0;save();togglePop(false);
- if(S.step>=4)return results();
- toast(S.step===2?"Section 1 complete. Take a 10 minute break if you like.":"Module complete");home();
+ S.step++;S.cur=0;save();togglePop(false);modResult(m);
+}
+function modGrid(m){return `<div class="grid" style="grid-template-columns:repeat(9,1fr);gap:6px">${KEY[m].map((k,i)=>{const c=correct(m,i);const a=(S.ans[m]||{})[i];return `<div class="cell r ${c===null?"skip":c?"ok":"bad"}" style="display:grid;place-items:center;font-size:11px;animation:rise .4s ${i*.025}s both" title="Q${i+1}: you ${a??"skipped"}, key ${k.replace("|"," or ")}">${i+1}</div>`}).join("")}</div>`}
+function modResult(m){
+ const r=raw(m),n=KEY[m].length,pct=Math.round(r/n*100);
+ const miss=KEY[m].map((k,i)=>({i,k,a:(S.ans[m]||{})[i],c:correct(m,i)})).filter(x=>!x.c);
+ let next="See final results";
+ if(S.step===1||S.step===3){const nm=S.order[S.step];next="Continue to "+MODS[nm].sub;}
+ else if(S.step===2)next="Continue to Math (take a break first if you like)";
+ $("#mres").innerHTML=`<div class="card" style="width:min(640px,100%)"><div style="font-size:13px;color:#6b7280">${MODS[m].name} · ${MODS[m].sub}</div>
+ <div style="display:flex;align-items:baseline;gap:14px;margin:6px 0"><div class="big" id="mr">0</div><div style="font-size:22px;color:#6b7280">/ ${n}</div><div style="margin-left:auto;font-size:28px;font-weight:700" id="mp">0%</div></div>
+ <div class="bar"><i id="mb"></i></div>
+ ${S.step===1||S.step===3?`<div style="font-size:14px;margin-bottom:16px">Routed to <b>${MODS[S.order[S.step]].sub}</b>.</div>`:""}
+ ${modGrid(m)}
+ <div style="font-size:13px;font-weight:600;margin:22px 0 8px">${miss.length?"Missed / skipped":"Perfect module"}</div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;font-size:13px">${miss.map(x=>`<div style="padding:8px 10px;border:1px solid var(--line);border-radius:8px"><b>Q${x.i+1}</b> &nbsp;you <span style="color:var(--bad)">${x.a==null||x.a===""?"—":x.a}</span> · key <span style="color:var(--ok)">${x.k.replace("|"," or ")}</span></div>`).join("")}</div>
+ <div class="row" style="margin-top:26px"><button class="btn" id="mnext">${next}</button><button class="btn ghost" id="mhome">Overview</button></div></div>`;
+ show("mres");const t0=performance.now();
+ (function f(t){const p=Math.min(1,(t-t0)/1100),e=1-Math.pow(1-p,3);$("#mr").textContent=Math.round(r*e);$("#mp").textContent=Math.round(pct*e)+"%";if(p<1)requestAnimationFrame(f)})(t0);
+ setTimeout(()=>$("#mb").style.width=pct+"%",150);
+ $("#mnext").onclick=()=>S.step>=4?results():begin();
+ $("#mhome").onclick=home;
 }
 function scale(sec){
  const [a,b]=sec==="rw"?["rw1",S.order[1]]:["m1",S.order[3]];const r=raw(a)+raw(b),n=KEY[a].length*2;
  const hard=b==="rwH"||b==="mH";const top=hard?800:640;return{r,n,score:Math.round((200+(top-200)*r/n)/10)*10,hard,a,b}}
 function results(){
  const rw=scale("rw"),ma=scale("m");
- const block=(t,s)=>`<div class="card"><div style="font-size:13px;color:#6b7280">${t}</div><div style="font-size:36px;font-weight:700">${s.score}</div><div style="font-size:13px;color:#6b7280">${s.r}/${s.n} correct · ${s.hard?"Harder":"Easier"} Module 2</div><div class="bar"><i data-w="${s.r/s.n*100}"></i></div>${[s.a,s.b].map(m=>`<div style="font-size:12px;font-weight:600;margin:12px 0 8px">${MODS[m].sub}</div><div class="grid" style="grid-template-columns:repeat(9,1fr);gap:6px">${KEY[m].map((k,i)=>{const c=correct(m,i);const a=(S.ans[m]||{})[i];return `<div class="cell r ${c===null?"skip":c?"ok":"bad"}" style="display:grid;place-items:center;font-size:11px" title="Q${i+1}: you ${a??"skipped"}, key ${k.replace("|"," or ")}">${i+1}</div>`}).join("")}</div>`).join("")}</div>`;
+ const block=(t,s)=>`<div class="card"><div style="font-size:13px;color:#6b7280">${t}</div><div style="font-size:36px;font-weight:700">${s.score}</div><div style="font-size:13px;color:#6b7280">${s.r}/${s.n} correct · ${s.hard?"Harder":"Easier"} Module 2</div><div class="bar"><i data-w="${s.r/s.n*100}"></i></div>${[s.a,s.b].map(m=>`<div style="font-size:12px;font-weight:600;margin:12px 0 8px">${MODS[m].sub} · ${raw(m)}/${KEY[m].length}</div>${modGrid(m)}`).join("")}</div>`;
  $("#results").innerHTML=`<div style="font-size:14px;color:#6b7280">Estimated total</div><div class="big" id="tot">400</div><div style="font-size:12px;color:#6b7280;max-width:520px;text-align:center">Rough linear estimate, not an official conversion. Hover a square to see your answer and the key.</div><div class="res">${block("Reading and Writing",rw)}${block("Math",ma)}</div><button class="btn ghost" id="again">Start over</button>`;
  show("results");
  const target=rw.score+ma.score,t0=performance.now();
