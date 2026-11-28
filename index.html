@@ -84,6 +84,16 @@ main.calc #right{max-width:none}
 .ch.sel{border-color:var(--blue);box-shadow:0 0 0 1.5px var(--blue)}
 .ch.sel .l{background:var(--blue);border-color:var(--blue);color:#fff}
 .ch.out{opacity:.45}
+.rv .ch{cursor:default}.rv .ch:hover{border-color:#9aa0ad}
+.ch.key{border-color:var(--ok);box-shadow:0 0 0 1.5px var(--ok);background:#eefaf3}.ch.key .l{background:var(--ok);border-color:var(--ok);color:#fff}
+.ch.wrong{border-color:var(--bad);box-shadow:0 0 0 1.5px var(--bad);background:#fdf0f0}.ch.wrong .l{background:var(--bad);border-color:var(--bad);color:#fff}
+.tag{margin-left:auto;font-family:Inter,sans-serif;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.verdict{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;margin-bottom:16px;animation:rise .4s both}
+.verdict.ok{background:#e3f5ea;color:var(--ok)}.verdict.bad{background:#fbe5e5;color:var(--bad)}.verdict.skip{background:var(--soft);color:#5b6170}
+.rvbtn{font-size:12px;font-weight:600;color:var(--blue);padding:4px 10px;border:1px solid #c7d0f0;border-radius:999px;background:#fff;transition:background .2s}
+.rvbtn:hover{background:#eef2ff}
+body.reviewing #timer,body.reviewing #pause{visibility:hidden}
+body.reviewing header{background:#eef6f1}
 .ch.out::after{content:"";position:absolute;left:-6px;right:-6px;top:50%;height:2px;background:var(--ink);transform-origin:left}
 .ch.out.fresh::after{animation:strike .25s ease-out both}
 @keyframes strike{from{transform:scaleX(0)}}
@@ -207,13 +217,13 @@ const $=s=>document.querySelector(s);
 const blank=()=>({order:["rw1",null,"m1",null],step:0,ans:{},flag:{},out:{},time:{},cur:0,lw:50,res:{}});
 let S=Object.assign(blank(),JSON.parse(localStorage.getItem("tpr1")||"{}"));
 const save=()=>localStorage.setItem("tpr1",JSON.stringify(S));
-let tick=null,paused=false,calc=null,abcMode=false;
+let tick=null,paused=false,calc=null,abcMode=false,RV=null;
 const Qof=(m,i)=>(window.Q&&Q[m]&&Q[m][i])||null;
 
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),2400)}
 function show(id){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id))}
 function tex(el){if(window.renderMathInElement)renderMathInElement(el,{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false})}
-const mod=()=>S.order[S.step];
+const mod=()=>RV?RV.m:S.order[S.step];
 const val=s=>{s=String(s).trim().replace(/\s/g,"");if(!s)return NaN;if(/^-?\d*\.?\d+\/-?\d*\.?\d+$/.test(s)){const[a,b]=s.split("/");return a/b}return Number(s)};
 function correct(m,i){const a=(S.ans[m]||{})[i];if(a==null||a==="")return null;const k=KEY[m][i];
  if(isMC(m,i))return a===k;return k.split("|").some(x=>Math.abs(val(x)-val(a))<1e-3)}
@@ -225,12 +235,13 @@ function home(){
  const L=$("#modlist");L.innerHTML="";
  S.order.forEach((m,i)=>{const d=document.createElement("div");d.className="mod"+(i<S.step?" done":"");
   const label=m?MODS[m].name+" · "+MODS[m].sub:(i===1?"Reading and Writing":"Math")+" · Module 2 (adaptive)";
-  d.innerHTML=`<span>${label}</span><span>${i<S.step?raw(m)+"/"+KEY[m].length:m?MODS[m].t+" min":"TBD"}</span>`;
+  d.innerHTML=`<span>${label}</span><span class="row" style="gap:10px">${i<S.step?`<button class="rvbtn" onclick="review('${m}',0,'start')">Review</button>`+raw(m)+"/"+KEY[m].length:m?MODS[m].t+" min":"TBD"}</span>`;
   d.style.animation=`rise .6s ${.08*i+.15}s both cubic-bezier(.2,.8,.2,1)`;L.appendChild(d)});
  $("#go").textContent=S.step>=4?"See results":S.step||S.time.rw1!=null?"Continue":"Start";
  show("start");
 }
 function begin(){
+ if(RV)exitReview();
  if(S.step>=4)return results();
  const m=mod();if(S.time[m]==null)S.time[m]=MODS[m].t*60;
  $("#mtitle").textContent="Section "+(S.step<2?1:2)+", "+MODS[m].sub+": "+MODS[m].name;
@@ -253,10 +264,15 @@ function renderQ(){
  const origLink=q?`<a class="orig" href="#" onclick="zoom('pages/${String(q.page).padStart(2,"0")}.jpg');return false">View original page</a>`:"";
  const lp=$("#passage"),nq=renderQ.last!==m+i;renderQ.last=m+i;
  if(!math&&nq){lp.innerHTML=q?(q.passage||"")+figHTML(m,i,q)+"<br>"+origLink:`<img class="fig" src="pages/${String(pageGuess(m)).padStart(2,"0")}.jpg">`;lp.classList.remove("swap");void lp.offsetWidth;lp.classList.add("swap");$("#left").scrollTop=0;tex(lp)}
- let h=`<div class="qhead"><span class="qnum">${i+1}</span><button class="mark ${fl?"on":""}" id="mk"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M2 1h12v17l-6-4-6 4z" stroke="#1e1e1e" stroke-width="1.6" fill="none"/></svg>Mark for Review</button>${isMC(m,i)?`<button class="abc ${abcMode?"on":""}" id="abc" title="Answer eliminator">ABC</button>`:""}</div>`;
+ const rv=!!RV,ok=rv?correct(m,i):null;
+ let h=rv?`<div class="verdict ${ok===null?"skip":ok?"ok":"bad"}">${ok===null?"Skipped":ok?"Correct":"Incorrect"}</div>`:"";
+ h+=`<div class="qhead"><span class="qnum">${i+1}</span><button class="mark ${fl?"on":""}" id="mk"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M2 1h12v17l-6-4-6 4z" stroke="#1e1e1e" stroke-width="1.6" fill="none"/></svg>Mark for Review</button>${isMC(m,i)&&!rv?`<button class="abc ${abcMode?"on":""}" id="abc" title="Answer eliminator">ABC</button>`:""}</div>`;
  if(math&&q)h+=`<div class="stem">${q.passage||""}${figHTML(m,i,q)}</div>`;
  h+=`<div class="stem">${q?q.stem:"Question "+(i+1)+" (see the test page)."}</div>`;
- if(isMC(m,i)){h+=`<div class="choices ${abcMode?"abcmode":""}">`+"ABCD".split("").map((c,j)=>`<div class="chw"><div class="ch ${a===c?"sel":""} ${out[c]?"out":""}" data-c="${c}" role="button"><span class="l">${c}</span><span>${q&&q.choices?q.choices[j]:"Choice "+c}</span></div><button class="x ${out[c]?"undo":""}" data-e="${c}">${out[c]?"Undo":c}</button></div>`).join("")+"</div>";}
+ if(rv){const k=KEY[m][i];
+  if(isMC(m,i))h+=`<div class="choices rv">`+"ABCD".split("").map((c,j)=>`<div class="chw"><div class="ch ${c===k?"key":a===c?"wrong":""}"><span class="l">${c}</span><span>${q&&q.choices?q.choices[j]:"Choice "+c}</span>${c===k?`<span class="tag" style="color:var(--ok)">Correct answer</span>`:a===c?`<span class="tag" style="color:var(--bad)">Your answer</span>`:""}</div></div>`).join("")+"</div>";
+  else h+=`<div style="display:grid;gap:10px;font-size:16px"><div>Your answer: <b style="color:${ok?"var(--ok)":"var(--bad)"}">${a==null||a===""?"(blank)":a}</b></div><div>Correct answer: <b style="color:var(--ok)">${k.replace("|"," or ")}</b></div></div>`;}
+ else if(isMC(m,i)){h+=`<div class="choices ${abcMode?"abcmode":""}">`+"ABCD".split("").map((c,j)=>`<div class="chw"><div class="ch ${a===c?"sel":""} ${out[c]?"out":""}" data-c="${c}" role="button"><span class="l">${c}</span><span>${q&&q.choices?q.choices[j]:"Choice "+c}</span></div><button class="x ${out[c]?"undo":""}" data-e="${c}">${out[c]?"Undo":c}</button></div>`).join("")+"</div>";}
  else h+=`<div class="gridin"><input id="gi" inputmode="decimal" maxlength="6" value="${a??""}" autocomplete="off"><div class="prev" id="pv"></div></div>`;
  if(math)h+=origLink;
  const qe=$("#q"),st=$("#right").scrollTop;qe.innerHTML=h;if(nq){qe.classList.remove("swap");void qe.offsetWidth;qe.classList.add("swap");$("#right").scrollTop=0}else{qe.classList.remove("swap");$("#right").scrollTop=st}tex(qe);
@@ -271,12 +287,25 @@ function renderQ(){
    if(gi.value&&!isNaN(v)){const s=gi.value.includes("/")?gi.value.replace(/^(-?)(.+)\/(.+)$/,"$1\\frac{$2}{$3}"):gi.value;pe.innerHTML="Answer Preview: $"+s+"$";tex(pe)}else pe.textContent=""};pv();
   gi.oninput=()=>{gi.value=gi.value.replace(/[^0-9./-]/g,"");(S.ans[m]??={})[i]=gi.value;save();pv();grid()};}
  $("#navlbl").textContent=`Question ${i+1} of ${MODS[m].n}`;$("#back").style.visibility=i?"visible":"hidden";
- $("#next").textContent=i===MODS[m].n-1?"Review":"Next";grid();
+ $("#next").textContent=i===MODS[m].n-1?(rv?"Done":"Review"):"Next";grid();
 }
+function review(m,i,back){
+ clearInterval(tick);RV={m,saved:S.cur,back:back||"start"};S.cur=i||0;renderQ.last=null;
+ document.body.classList.add("reviewing");$("#main").classList.remove("isp","calc");
+ $("#mtitle").textContent="Review · "+MODS[m].name+" · "+MODS[m].sub;
+ $("#dirs").innerHTML=MODS[m].math?DIRS.math:DIRS.rw;
+ document.querySelectorAll(".mathonly").forEach(b=>b.style.display=MODS[m].math?"":"none");
+ $("#exit").lastChild.textContent="Exit Review";$("#review").textContent="Exit Review";
+ show("test");renderQ();
+}
+function exitReview(){const b=RV.back;S.cur=RV.saved;RV=null;renderQ.last=null;save();togglePop(false);
+ document.body.classList.remove("reviewing");$("#main").classList.remove("calc");$("#exit").lastChild.textContent="Save & Exit";$("#review").textContent="Submit Module";
+ if(b==="start")home();else show(b)}
 function pageGuess(m){return {rw1:3,rwE:14,rwH:24,m1:36,mE:44,mH:52}[m]}
-function grid(){const m=mod();$("#poptitle").textContent="Section "+(S.step<2?1:2)+", "+MODS[m].sub+": "+MODS[m].name+" Questions";
+function grid(){const m=mod();$("#poptitle").textContent=(RV?"Review · ":"Section "+(S.step<2?1:2)+", ")+MODS[m].sub+": "+MODS[m].name+" Questions";
  $("#grid").innerHTML=Array.from({length:MODS[m].n},(_,i)=>{const a=(S.ans[m]||{})[i];
-  return `<button class="cell ${a!=null&&a!==""?"ans":""} ${i===S.cur?"cur":""} ${(S.flag[m]||{})[i]?"flag":""}" data-i="${i}">${i+1}</button>`}).join("");
+  const rc=RV?(c=>" r "+(c===null?"skip":c?"ok":"bad"))(correct(m,i)):"";
+  return `<button class="cell${rc} ${!RV&&a!=null&&a!==""?"ans":""} ${i===S.cur?"cur":""} ${(S.flag[m]||{})[i]?"flag":""}" data-i="${i}">${i+1}</button>`}).join("");
  $("#grid").querySelectorAll(".cell").forEach(c=>c.onclick=()=>{S.cur=+c.dataset.i;togglePop(false);save();renderQ()})}
 function togglePop(v){$("#pop").classList.toggle("on",v);$("#navbtn").classList.toggle("open",v)}
 function finishModule(){
@@ -285,11 +314,11 @@ function finishModule(){
  if(S.step===2)S.order[3]=raw("m1")>=14?"mH":"mE";
  S.step++;S.cur=0;save();togglePop(false);$("#main").classList.remove("calc");modResult(m);
 }
-function modGrid(m,clickable){return `<div class="grid" style="grid-template-columns:repeat(9,1fr);gap:6px">${KEY[m].map((k,i)=>{const c=correct(m,i);const a=(S.ans[m]||{})[i];return `<div class="cell r ${c===null?"skip":c?"ok":"bad"}" style="font-size:11px;animation:rise .4s ${i*.025}s both" title="Q${i+1}: you ${a??"skipped"}, key ${k.replace("|"," or ")}">${i+1}</div>`}).join("")}</div>`}
+function modGrid(m,clickable){return `<div class="grid" style="grid-template-columns:repeat(9,1fr);gap:6px">${KEY[m].map((k,i)=>{const c=correct(m,i);const a=(S.ans[m]||{})[i];return `<div class="cell r ${c===null?"skip":c?"ok":"bad"}" onclick="review('${m}',${i},document.querySelector('.screen.on').id)" style="cursor:pointer;font-size:11px;animation:rise .4s ${i*.025}s both" title="Q${i+1}: you ${a??"skipped"}, key ${k.replace("|"," or ")}">${i+1}</div>`}).join("")}</div>`}
 function missList(m){const miss=KEY[m].map((k,i)=>({i,k,a:(S.ans[m]||{})[i],c:correct(m,i),q:Qof(m,i)})).filter(x=>!x.c);
  return `<div style="font-size:13px;font-weight:600;margin:22px 0 8px">${miss.length?"Missed / skipped":"Perfect module"}</div><div style="display:grid;gap:8px">${miss.map(x=>{
   const ch=c=>x.q&&x.q.choices&&/^[A-D]$/.test(c)?`(${c}) ${x.q.choices["ABCD".indexOf(c)]}`:(c==null||c===""?"—":c);
-  return `<details style="padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px"><summary style="cursor:pointer"><b>Q${x.i+1}</b> &nbsp;you <span style="color:var(--bad)">${x.a==null||x.a===""?"—":x.a}</span> · key <span style="color:var(--ok)">${x.k.replace("|"," or ")}</span></summary><div class="stem" style="font-size:14px;margin:10px 0 6px">${x.q?(MODS[m].math?(x.q.passage||""):"")+x.q.stem:""}</div><div style="font-size:14px;font-family:var(--serif)"><div style="color:var(--bad)">Yours: ${ch(x.a)}</div><div style="color:var(--ok)">Correct: ${ch(x.k)}</div></div></details>`}).join("")}</div>`}
+  return `<details style="padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px"><summary style="cursor:pointer"><button class="rvbtn" style="float:right;margin-top:-3px" onclick="event.preventDefault();review('${m}',${x.i},document.querySelector('.screen.on').id)">Open</button><b>Q${x.i+1}</b> &nbsp;you <span style="color:var(--bad)">${x.a==null||x.a===""?"—":x.a}</span> · key <span style="color:var(--ok)">${x.k.replace("|"," or ")}</span></summary><div class="stem" style="font-size:14px;margin:10px 0 6px">${x.q?(MODS[m].math?(x.q.passage||""):"")+x.q.stem:""}</div><div style="font-size:14px;font-family:var(--serif)"><div style="color:var(--bad)">Yours: ${ch(x.a)}</div><div style="color:var(--ok)">Correct: ${ch(x.k)}</div></div></details>`}).join("")}</div>`}
 function modResult(m){
  const r=raw(m),n=KEY[m].length,pct=Math.round(r/n*100);
  let next="See final results";
@@ -301,7 +330,7 @@ function modResult(m){
  ${S.step===1||S.step===3?`<div style="font-size:14px;margin-bottom:16px">Routed to <b>${MODS[S.order[S.step]].sub}</b>.</div>`:""}
  ${S.step===2?`<div style="font-size:14px;margin-bottom:16px">Section 1 done. Take a 10 minute break before Math if you want.</div>`:""}
  ${modGrid(m)}${missList(m)}
- <div class="row" style="margin-top:26px"><button class="btn" id="mnext">${next}</button><button class="btn ghost" id="mhome">Overview</button></div></div>`;
+ <div class="row" style="margin-top:26px"><button class="btn" id="mnext">${next}</button><button class="btn ghost" onclick="review('${m}',0,'mres')">Review questions</button><button class="btn ghost" id="mhome">Overview</button></div></div>`;
  show("mres");tex($("#mres"));$("#mres").scrollTop=0;const t0=performance.now();
  (function f(t){const p=Math.min(1,(t-t0)/1100),e=1-Math.pow(1-p,3);$("#mr").textContent=Math.round(r*e);$("#mp").textContent=Math.round(pct*e)+"%";if(p<1)requestAnimationFrame(f)})(t0);
  setTimeout(()=>$("#mb").style.width=pct+"%",150);
@@ -313,7 +342,7 @@ function scale(sec){
  const hard=b==="rwH"||b==="mH";const top=hard?800:640;return{r,n,score:Math.round((200+(top-200)*r/n)/10)*10,hard,a,b}}
 function results(){
  const rw=scale("rw"),ma=scale("m");
- const block=(t,s)=>`<div class="card"><div style="font-size:13px;color:#6b7280">${t}</div><div style="font-size:36px;font-weight:700">${s.score}</div><div style="font-size:13px;color:#6b7280">${s.r}/${s.n} correct · ${s.hard?"Harder":"Easier"} Module 2</div><div class="bar"><i data-w="${s.r/s.n*100}"></i></div>${[s.a,s.b].map(m=>`<div style="font-size:12px;font-weight:600;margin:12px 0 8px">${MODS[m].sub} · ${raw(m)}/${KEY[m].length}</div>${modGrid(m)}`).join("")}</div>`;
+ const block=(t,s)=>`<div class="card"><div style="font-size:13px;color:#6b7280">${t}</div><div style="font-size:36px;font-weight:700">${s.score}</div><div style="font-size:13px;color:#6b7280">${s.r}/${s.n} correct · ${s.hard?"Harder":"Easier"} Module 2</div><div class="bar"><i data-w="${s.r/s.n*100}"></i></div>${[s.a,s.b].map(m=>`<div style="font-size:12px;font-weight:600;margin:12px 0 8px">${MODS[m].sub} · ${raw(m)}/${KEY[m].length} <button class="rvbtn" style="margin-left:8px" onclick="review('${m}',0,'results')">Review</button></div>${modGrid(m)}`).join("")}</div>`;
  $("#results").innerHTML=`<div style="font-size:14px;color:#6b7280">Estimated total</div><div class="big" id="tot">400</div><div style="font-size:12px;color:#6b7280;max-width:520px;text-align:center">Rough linear estimate, not an official conversion.</div><div class="res">${block("Reading and Writing",rw)}${block("Math",ma)}</div><button class="btn ghost" id="again">Start over</button>`;
  show("results");
  const target=rw.score+ma.score,t0=performance.now();
@@ -323,13 +352,13 @@ function results(){
 }
 $("#go").onclick=begin;
 $("#reset").onclick=()=>{if(confirm("Erase all answers and times?")){S=blank();save();home()}};
-$("#next").onclick=()=>{const m=mod();if(S.cur<MODS[m].n-1){S.cur++;save();renderQ()}else togglePop(true)};
+$("#next").onclick=()=>{const m=mod();if(S.cur<MODS[m].n-1){S.cur++;save();renderQ()}else if(RV)exitReview();else togglePop(true)};
 $("#back").onclick=()=>{if(S.cur>0){S.cur--;save();renderQ()}};
 $("#navbtn").onclick=()=>togglePop(!$("#pop").classList.contains("on"));
-$("#review").onclick=()=>{const m=mod(),left=MODS[m].n-Object.values(S.ans[m]||{}).filter(v=>v!=null&&v!=="").length;
+$("#review").onclick=()=>{if(RV)return exitReview();const m=mod(),left=MODS[m].n-Object.values(S.ans[m]||{}).filter(v=>v!=null&&v!=="").length;
  if(confirm((left?left+" unanswered. ":"")+"Submit this module? You can't come back to it."))finishModule()};
 $("#pause").onclick=()=>{paused=!paused;$("#pause span").textContent=paused?"Resume":"Pause";$("#main").classList.toggle("isp",paused);save()};
-$("#exit").onclick=()=>{clearInterval(tick);save();home()};
+$("#exit").onclick=()=>{if(RV)return exitReview();clearInterval(tick);save();home()};
 $("#hide").onclick=()=>{const c=$("#clock");const h=c.style.visibility!=="hidden";c.style.visibility=h?"hidden":"visible";$("#hide").textContent=h?"Show":"Hide"};
 $("#dirbtn").onclick=e=>{e.stopPropagation();$("#dirs").classList.toggle("on");$("#dirbtn").classList.toggle("open")};
 $("#refbtn").onclick=e=>{e.stopPropagation();$("#ref").classList.toggle("on");$("#refbtn").classList.toggle("on")};
